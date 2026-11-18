@@ -1,0 +1,116 @@
+use crate::film::Color;
+use crate::light::Light;
+use crate::ray::Ray;
+use crate::shape::{Hit, Shape};
+use glam::Vec3;
+
+
+pub const EPSILON: f32 = 1e-3;
+
+
+pub struct Scene {
+    
+    pub shapes: Vec<Box<dyn Shape>>,
+    pub lights: Vec<Light>,
+    pub ambient: Color,    // Ia in  ka · Ia
+    pub background: Color,
+}
+
+impl Scene {
+    pub fn new(background: Color, ambient: Color) -> Self {
+        Scene { shapes: Vec::new(), lights: Vec::new(), ambient, background }
+    }
+
+    
+    pub fn add(&mut self, shape: impl Shape + 'static) {
+        self.shapes.push(Box::new(shape));
+    }
+
+    pub fn add_light(&mut self, light: Light) {
+        self.lights.push(light);
+    }
+
+   
+    pub fn nearest_hit(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<Hit> {
+        let mut closest = t_max;
+        let mut result = None;
+        for shape in &self.shapes {
+            if let Some(hit) = shape.hit(ray, t_min, closest) {
+                closest = hit.t;
+                result = Some(hit);
+            }
+        }
+        result
+    }
+
+    
+    pub fn in_shadow(&self, p: Vec3, light: &Light) -> bool {
+        let to_light = light.position - p;
+        let distance = to_light.length();
+        let shadow_ray = Ray::new(p, to_light / distance);
+        
+        self.shapes
+            .iter()
+            .any(|shape| shape.hit(&shadow_ray, EPSILON, distance).is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::material::Material;
+    use crate::plane::Plane;
+    use crate::sphere::Sphere;
+
+    fn mat(c: Color) -> Material { Material::lambert(c) }
+
+    #[test]
+    fn nearest_shape_wins_regardless_of_list_order() {
+        let red = Color::new(1.0, 0.0, 0.0);
+        let blue = Color::new(0.0, 0.0, 1.0);
+        let mut scene = Scene::new(Color::ZERO, Color::ZERO);
+        scene.add(Sphere::new(Vec3::new(0.0, 0.0, -3.0), 1.0, mat(red)));  // near
+        scene.add(Sphere::new(Vec3::new(0.0, 0.0, -8.0), 1.0, mat(blue))); // far, listed last
+        let ray = Ray::new(Vec3::ZERO, Vec3::new(0.0, 0.0, -1.0));
+        let hit = scene.nearest_hit(&ray, 0.0, f32::INFINITY).expect("should hit");
+        assert_eq!(hit.material.diffuse, red);
+        assert!((hit.t - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn sphere_in_front_of_plane_wins() {
+        let mut scene = Scene::new(Color::ZERO, Color::ZERO);
+        scene.add(Plane::new(Vec3::new(0.0, 0.0, -10.0), Vec3::Z, mat(Color::ONE)));
+        scene.add(Sphere::new(Vec3::new(0.0, 0.0, -3.0), 1.0, mat(Color::X)));
+        let ray = Ray::new(Vec3::ZERO, Vec3::new(0.0, 0.0, -1.0));
+        let hit = scene.nearest_hit(&ray, 0.0, f32::INFINITY).unwrap();
+        assert!((hit.t - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn point_under_sphere_is_shadowed() {
+        let mut scene = Scene::new(Color::ZERO, Color::ZERO);
+        scene.add(Plane::new(Vec3::ZERO, Vec3::Y, mat(Color::ONE)));
+        scene.add(Sphere::new(Vec3::new(0.0, 2.0, 0.0), 1.0, mat(Color::ONE)));
+        let light = Light::new(Vec3::new(0.0, 10.0, 0.0), Color::ONE);
+        assert!(scene.in_shadow(Vec3::ZERO, &light));                    // directly below
+        assert!(!scene.in_shadow(Vec3::new(5.0, 0.0, 0.0), &light));     // off to the side
+    }
+
+    #[test]
+    fn object_beyond_the_light_casts_no_shadow() {
+        let mut scene = Scene::new(Color::ZERO, Color::ZERO);
+        scene.add(Sphere::new(Vec3::new(0.0, 20.0, 0.0), 1.0, mat(Color::ONE))); // above the light
+        let light = Light::new(Vec3::new(0.0, 10.0, 0.0), Color::ONE);
+        assert!(!scene.in_shadow(Vec3::ZERO, &light));
+    }
+
+    #[test]
+    fn surface_does_not_shadow_itself() {
+        // top of a sphere, light straight above: the shadow ray starts ON the sphere
+        let mut scene = Scene::new(Color::ZERO, Color::ZERO);
+        scene.add(Sphere::new(Vec3::ZERO, 1.0, mat(Color::ONE)));
+        let light = Light::new(Vec3::new(0.0, 10.0, 0.0), Color::ONE);
+        assert!(!scene.in_shadow(Vec3::new(0.0, 1.0, 0.0), &light));
+    }
+}
