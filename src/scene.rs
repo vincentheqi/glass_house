@@ -49,8 +49,11 @@ impl Scene {
         let distance = to_light.length();
         let shadow_ray = Ray::new(p, to_light / distance);
         
+        // Simplification (as in Whitted 1980): transparent objects do not block light,
+        // so sunlight still reaches the inside of a glass room.
         self.shapes
             .iter()
+            .filter(|shape| shape.material().kt == 0.0)
             .any(|shape| shape.hit(&shadow_ray, EPSILON, distance).is_some())
     }
 }
@@ -101,6 +104,14 @@ mod tests {
     fn object_beyond_the_light_casts_no_shadow() {
         let mut scene = Scene::new(Color::ZERO, Color::ZERO);
         scene.add(Sphere::new(Vec3::new(0.0, 20.0, 0.0), 1.0, mat(Color::ONE))); // above the light
+        let light = Light::new(Vec3::new(0.0, 10.0, 0.0), Color::ONE);
+        assert!(!scene.in_shadow(Vec3::ZERO, &light));
+    }
+
+    #[test]
+    fn glass_does_not_block_light() {
+        let mut scene = Scene::new(Color::ZERO, Color::ZERO);
+        scene.add(Sphere::new(Vec3::new(0.0, 2.0, 0.0), 1.0, Material::glass(1.5)));
         let light = Light::new(Vec3::new(0.0, 10.0, 0.0), Color::ONE);
         assert!(!scene.in_shadow(Vec3::ZERO, &light));
     }

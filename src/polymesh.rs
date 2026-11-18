@@ -211,13 +211,11 @@ impl Shape for PolyMesh {
         let (i, beta, gamma) = best?;
 
 
-        let mut n = self.shading_normal(i, beta, gamma);
+        let n = self.shading_normal(i, beta, gamma);
 
-
-        if self.face_normal(i).dot(d) > 0.0 {
-            n = -n;
-        }
-        Some(LocalHit { t: closest, n, uv: Vec2::ZERO })
+        // the face normal (CCW winding) decides which side we hit; Shape::hit does the flip
+        let front_face = self.face_normal(i).dot(d) < 0.0;
+        Some(LocalHit { t: closest, n, uv: Vec2::ZERO, front_face })
     }
 }
 
@@ -369,8 +367,10 @@ mod tests {
         );
 
         let ray = Ray::new(Vec3::new(0.25, 0.25, -1.0), Vec3::Z);
-        let h = m.local_hit(&ray, 1e-3, f32::MAX).unwrap();
+        assert!(!m.local_hit(&ray, 1e-3, f32::MAX).unwrap().front_face);
+        let h = m.hit(&ray, 1e-3, f32::MAX).unwrap();
         assert!(close(h.n, -Vec3::Z));
+        assert!(!h.front_face);
     }
 
     #[test]

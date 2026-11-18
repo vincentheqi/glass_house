@@ -1,5 +1,7 @@
 use crate::film::Color;
+use crate::optics::{reflect, refract, schlick};
 use crate::ray::Ray;
+use crate::render::trace;
 use crate::scene::Scene;
 use crate::shape::Hit;
 use crate::texture::Texture;
@@ -13,11 +15,29 @@ pub struct Material {
     pub shininess: f32,
     pub texture: Option<&'static Texture>, 
     pub emissive: Color, 
+    pub km: f32,  // mirror reflection weight (Lecture 9)
+    pub kt: f32,  // transmission weight: 0 = opaque, 1 = clear glass (Lecture 10)
+    pub ior: f32, // index of refraction, used when kt > 0
 }
 
 impl Material {
     pub fn new(diffuse: Color, specular: Color, shininess: f32) -> Self {
-        Material { diffuse, specular, shininess, texture: None, emissive: Color::ZERO }
+        Material {
+            diffuse, specular, shininess,
+            texture: None, emissive: Color::ZERO,
+            km: 0.0, kt: 0.0, ior: 1.0,
+        }
+    }
+
+    /// Clear glass: no diffuse color, a sharp highlight from the lights, and all the
+    /// rest comes from the reflected and refracted rays, mixed by Fresnel.
+    pub fn glass(ior: f32) -> Self {
+        Material { kt: 1.0, ior, ..Material::new(Color::ZERO, Color::ONE, 300.0) }
+    }
+
+    /// Adds a mirror reflection on top of any material: color += km · color(reflected ray).
+    pub fn with_reflection(self, km: f32) -> Self {
+        Material { km, ..self }
     }
 
     
@@ -83,6 +103,45 @@ pub fn shade_pixel(scene: &Scene, ray: &Ray, hit: &Hit) -> Color {
     }
 
     color 
+}
+
+
+/// The recursive part of color(ray, depth) (Lectures 9 and 10).
+/// Local shading first, then mirror reflection (km) and glass (kt).
+pub fn shade(scene: &Scene, ray: &Ray, hit: &Hit, depth: u32) -> Color {
+    let m = &hit.material;
+    let mut color = shade_pixel(scene, ray, hit);
+    if depth == 0 || (m.km == 0.0 && m.kt == 0.0) {
+        return color;
+    }
+
+    let d = ray.direction().normalize();
+    let n = hit.n; // already faces the incoming ray
+    // New rays start at the hit point; the t_min = EPSILON in nearest_hit moves them
+    // off the surface along their own direction, which works for both sides.
+    let reflected = trace(scene, &Ray::new(hit.p, reflect(d, n)), depth - 1);
+
+    if m.km > 0.0 {
+        color += m.km * reflected;
+    }
+
+    if m.kt > 0.0 {
+        // entering glass: η = 1/ior; leaving glass: η = ior
+        let eta = if hit.front_face { 1.0 / m.ior } else { m.ior };
+        match refract(d, n, eta) {
+            Some(t) => {
+                // Schlick uses the angle on the air side: the incoming ray when
+                // entering, the refracted ray when leaving
+                let cos_air = if hit.front_face { -d.dot(n) } else { -t.dot(n) };
+                let r = schlick(cos_air, m.ior);
+                let transmitted = trace(scene, &Ray::new(hit.p, t), depth - 1);
+                color += m.kt * (r * reflected + (1.0 - r) * transmitted);
+            }
+            // total internal reflection: everything is reflected
+            None => color += m.kt * reflected,
+        }
+    }
+    color
 }
 
 #[cfg(test)]
@@ -162,6 +221,35 @@ mod tests {
         scene.add(Plane::new(Vec3::ZERO, Vec3::Y, Material::emissive(Color::splat(0.9))));
         let c = shade_straight_down(&scene, 0.0);
         assert_eq!(c, Color::splat(0.9));
+    }
+
+    #[test]
+    fn mirror_floor_shows_the_sky() {
+        let sky = Color::new(0.2, 0.4, 0.9);
+        let mut scene = Scene::new(sky, Color::ZERO); // no lights
+        scene.add(Plane::new(Vec3::ZERO, Vec3::Y, Material::lambert(Color::ZERO).with_reflection(1.0)));
+        let ray = Ray::new(Vec3::new(0.0, 5.0, 5.0), Vec3::new(0.0, -1.0, -1.0));
+        assert!((trace(&scene, &ray, 3) - sky).length() < EPS);
+    }
+
+    #[test]
+    fn clear_glass_ball_shows_what_is_behind_it() {
+        // no lights, red everywhere: almost all the red comes back through the glass
+        let mut scene = Scene::new(Color::new(1.0, 0.0, 0.0), Color::ZERO);
+        scene.add(Sphere::new(Vec3::ZERO, 1.0, Material::glass(1.5)));
+        let ray = Ray::new(Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.0, 0.0, -1.0));
+        let c = trace(&scene, &ray, 6);
+        assert!(c.x > 0.95 && c.x <= 1.0 + EPS, "red = {}", c.x);
+        assert_eq!((c.y, c.z), (0.0, 0.0));
+    }
+
+    #[test]
+    fn glass_with_no_bounces_left_is_black() {
+        // depth 0: only local shading, and glass has no diffuse color
+        let mut scene = Scene::new(Color::ONE, Color::splat(0.5));
+        scene.add(Sphere::new(Vec3::ZERO, 1.0, Material::glass(1.5)));
+        let ray = Ray::new(Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.0, 0.0, -1.0));
+        assert_eq!(trace(&scene, &ray, 0), Color::ZERO);
     }
 
     #[test]

@@ -52,12 +52,51 @@ pub fn curved_strip(segments: usize, height: f32, material: Material) -> PolyMes
     m
 }
 
+/// A closed box centered at the origin with flat normals. `size` is the full width,
+/// height and depth. Used for glass panes: refraction needs a front and a back face.
+pub fn cuboid(size: Vec3, material: Material) -> PolyMesh {
+    let h = size / 2.0;
+    let vertices = vec![
+        Vec3::new(-h.x, -h.y, -h.z), // 0
+        Vec3::new(h.x, -h.y, -h.z),  // 1
+        Vec3::new(h.x, h.y, -h.z),   // 2
+        Vec3::new(-h.x, h.y, -h.z),  // 3
+        Vec3::new(-h.x, -h.y, h.z),  // 4
+        Vec3::new(h.x, -h.y, h.z),   // 5
+        Vec3::new(h.x, h.y, h.z),    // 6
+        Vec3::new(-h.x, h.y, h.z),   // 7
+    ];
+    // counter-clockwise seen from outside, so every face normal points out
+    let faces = [
+        [4, 5, 6], [4, 6, 7], // front  (+z)
+        [1, 0, 3], [1, 3, 2], // back   (-z)
+        [5, 1, 2], [5, 2, 6], // right  (+x)
+        [0, 4, 7], [0, 7, 3], // left   (-x)
+        [7, 6, 2], [7, 2, 3], // top    (+y)
+        [0, 1, 5], [0, 5, 4], // bottom (-y)
+    ];
+    let mut m = mesh_from(vertices, &faces, material);
+    m.set_flat_normals();
+    m
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn mat() -> Material {
         Material::lambert(Vec3::splat(0.8))
+    }
+
+    #[test]
+    fn cuboid_has_twelve_outward_faces() {
+        let m = cuboid(Vec3::new(2.0, 1.0, 0.1), mat());
+        assert_eq!(m.num_triangles(), 12);
+        for i in 0..12 {
+            let [a, b, c] = m.corners(i);
+            let center = (a + b + c) / 3.0;
+            assert!(m.face_normal(i).dot(center) > 0.0, "face {i} points inward");
+        }
     }
 
     fn centroid(m: &PolyMesh, i: usize) -> Vec3 {

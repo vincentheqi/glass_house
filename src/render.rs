@@ -1,7 +1,21 @@
 use crate::camera::Camera;
 use crate::film::{Color, Film};
-use crate::material::shade_pixel;
+use crate::material::shade;
+use crate::ray::Ray;
 use crate::scene::{Scene, EPSILON};
+
+
+/// How many bounces a ray may take through mirrors and glass before we stop.
+pub const MAX_DEPTH: u32 = 6;
+
+
+/// color(ray, depth) from Lecture 9: the nearest hit, shaded; the background on a miss.
+pub fn trace(scene: &Scene, ray: &Ray, depth: u32) -> Color {
+    match scene.nearest_hit(ray, EPSILON, f32::INFINITY) {
+        Some(hit) => shade(scene, ray, &hit, depth),
+        None => scene.background,
+    }
+}
 
 
 pub fn render(scene: &Scene, camera: &Camera, width: u32, height: u32, samples: u32) -> Film {
@@ -21,10 +35,7 @@ pub fn render(scene: &Scene, camera: &Camera, width: u32, height: u32, samples: 
                     let t = 1.0 - fy / height as f32;
 
                     let ray = camera.ray(s, t);
-                    let color = match scene.nearest_hit(&ray, EPSILON, f32::INFINITY) {
-                        Some(hit) => shade_pixel(scene, &ray, &hit),
-                        None => scene.background,
-                    };
+                    let color = trace(scene, &ray, MAX_DEPTH);
                     
                     sum += color.clamp(Color::ZERO, Color::ONE);
                 }

@@ -15,6 +15,7 @@ mod transform;
 mod polymesh;
 mod meshes;
 mod obj;
+mod optics;
 mod texture;
 
 use camera::Camera;
@@ -22,6 +23,10 @@ use film::Color;
 use glam::{Quat, Vec3};
 use light::Light;
 use material::Material;
+use meshes::cuboid;
+use optics::IOR_GLASS;
+use polymesh::PolyMesh;
+use plane::Plane;
 use render::render;
 use scene::Scene;
 use sphere::Sphere;
@@ -122,20 +127,60 @@ fn scene_americas() -> Scene { earth_in_space(-75.0) }
 fn scene_asia_pacific() -> Scene { earth_in_space(115.0) }
 
 
+// ---------- Glass tests (final project, step 1) ----------
+
+const SKY: Color = Color::new(0.62, 0.75, 0.92);
+
+/// Floor, a row of colored balls to look at through the glass, and a key light.
+fn glass_test_stage() -> Scene {
+    let mut scene = Scene::new(SKY, Color::splat(0.15));
+    scene.add(Plane::new(Vec3::ZERO, Vec3::Y, Material::lambert(Color::splat(0.7))));
+    let colors = [
+        Color::new(0.85, 0.15, 0.15),
+        Color::new(0.95, 0.6, 0.1),
+        Color::new(0.2, 0.7, 0.25),
+        Color::new(0.15, 0.4, 0.85),
+        Color::new(0.55, 0.2, 0.75),
+    ];
+    for (i, &c) in colors.iter().enumerate() {
+        let x = -3.2 + 1.6 * i as f32;
+        scene.add(Sphere::new(Vec3::new(x, 0.6, -4.0), 0.6, Material::blinn_phong(c, Color::splat(0.3), 40.0)));
+    }
+    scene.add_light(Light::new(Vec3::new(-6.0, 10.0, 8.0), Color::splat(0.9)));
+    scene
+}
+
+/// A clear glass ball (refraction flips the balls behind it) and a mirror ball.
+fn scene_glass_sphere() -> Scene {
+    let mut scene = glass_test_stage();
+    scene.add(Sphere::new(Vec3::new(-0.6, 1.0, 0.5), 1.0, Material::glass(IOR_GLASS)));
+    let chrome = Material::blinn_phong(Color::splat(0.05), Color::ONE, 200.0).with_reflection(0.85);
+    scene.add(Sphere::new(Vec3::new(1.9, 0.7, 0.2), 0.7, chrome));
+    scene
+}
+
+/// A glass slab (a closed box mesh) turned 55°: the balls behind it shift sideways
+/// where they are seen through it, and it reflects more at this steeper angle.
+/// It sits 1 cm above the floor so its bottom face does not overlap the plane.
+fn scene_glass_pane() -> Scene {
+    let mut scene = glass_test_stage();
+    let pane: PolyMesh = cuboid(Vec3::new(3.0, 1.5, 0.3), Material::glass(IOR_GLASS))
+        .with_transform(Transform::new(Vec3::new(0.0, 0.76, 0.0), Vec3::new(0.0, 55.0, 0.0), Vec3::ONE));
+    scene.add(pane);
+    scene
+}
+
 fn main() {
     let aspect = WIDTH as f32 / HEIGHT as f32;
-    let front = Vec3::new(0.0, 0.0, 7.0);
+    std::fs::create_dir_all("renders").expect("could not create renders/");
 
-    let shots: [(&str, fn() -> Scene, Vec3); 5] = [
-        ("p5_test_1_uv_grid.png",        scene_uv_grid,       front),
-        ("p5_test_2_earth_check.png",    scene_earth_check,   front),
-        ("p5_earth_1_africa_europe.png", scene_africa_europe, Vec3::new(0.0, 1.2, 7.0)),
-        ("p5_earth_2_americas.png",      scene_americas,      Vec3::new(0.0, 1.2, 7.0)),
-        ("p5_earth_3_asia_pacific.png",  scene_asia_pacific,  Vec3::new(0.0, -0.6, 7.0)),
+    let shots: [(&str, fn() -> Scene, Vec3); 2] = [
+        ("renders/glass_test_1_sphere.png", scene_glass_sphere, Vec3::new(0.0, 2.0, 7.0)),
+        ("renders/glass_test_2_pane.png",   scene_glass_pane,   Vec3::new(0.0, 2.0, 7.0)),
     ];
 
     for (filename, build, eye) in shots {
-        let camera = Camera::new(eye, Vec3::ZERO, Vec3::Y, 40.0, aspect);
+        let camera = Camera::new(eye, Vec3::new(0.0, 0.9, 0.0), Vec3::Y, 40.0, aspect);
         let scene = build();
         let start = Instant::now();
         let film = render(&scene, &camera, WIDTH, HEIGHT, SAMPLES);

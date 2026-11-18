@@ -58,7 +58,7 @@ impl Shape for Sphere {
 
 
         let p = ray.at(t); 
-        Some(LocalHit { t, n: p, uv: sphere_uv(p) })
+        Some(LocalHit { t, n: p, uv: sphere_uv(p), front_face: d.dot(p) < 0.0 })
     }
 }
 
@@ -105,6 +105,24 @@ mod tests {
         let ray = Ray::new(Vec3::new(3.0, 1.0, 10.0), Vec3::new(0.0, 0.0, -1.0));
         let hit = s.hit(&ray, 0.0, f32::INFINITY).unwrap();
         assert!((hit.uv - Vec2::new(0.5, 0.5)).length() < EPS);
+    }
+
+    #[test]
+    fn hit_from_outside_is_front_face() {
+        let s = Sphere::new(Vec3::ZERO, 1.0, red());
+        let ray = Ray::new(Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.0, 0.0, -1.0));
+        assert!(s.hit(&ray, 0.0, f32::INFINITY).unwrap().front_face);
+    }
+
+    #[test]
+    fn hit_from_inside_flips_normal_toward_ray() {
+        // a ray inside a glass ball leaving through the far side
+        let s = Sphere::new(Vec3::ZERO, 2.0, red());
+        let ray = Ray::new(Vec3::ZERO, Vec3::new(0.0, 0.0, -1.0));
+        let hit = s.hit(&ray, 1e-3, f32::INFINITY).expect("should hit the far side");
+        assert!(!hit.front_face);
+        assert!(approx(hit.p, Vec3::new(0.0, 0.0, -2.0)));
+        assert!(approx(hit.n, Vec3::Z)); // points back at the ray, into the ball
     }
 
     #[test]

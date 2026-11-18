@@ -43,7 +43,7 @@ impl Shape for Plane {
         if t <= t_min || t >= t_max {
             return None;
         }
-        Some(LocalHit { t, n: Vec3::Y, uv: Vec2::ZERO })
+        Some(LocalHit { t, n: Vec3::Y, uv: Vec2::ZERO, front_face: d.y < 0.0 })
     }
 }
 
