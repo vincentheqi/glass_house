@@ -190,32 +190,53 @@ fn scene_glass_house() -> Scene {
     scene
 }
 
+/// One image to render: which scene, where the camera is, and the image size.
+/// Shots matched to a photograph use the photo's field of view and aspect ratio.
+struct Shot {
+    file: &'static str,
+    build: fn() -> Scene,
+    eye: Vec3,
+    target: Vec3,
+    vfov: f32, // vertical field of view in degrees
+    width: u32,
+    height: u32,
+}
+
+const REFERENCE_PHOTO_SIZE: (u32, u32) = (1200, 859); // reference/glasshouse_highsmith_2006.jpg
+
 fn main() {
-    let aspect = WIDTH as f32 / HEIGHT as f32;
     std::fs::create_dir_all("renders").expect("could not create renders/");
 
-    // (file, scene, eye, target)
-    let shots: [(&str, fn() -> Scene, Vec3, Vec3); 3] = [
-        ("renders/glass_test_1_sphere.png", scene_glass_sphere, Vec3::new(0.0, 2.0, 7.0), Vec3::new(0.0, 0.9, 0.0)),
-        ("renders/glass_test_2_pane.png",   scene_glass_pane,   Vec3::new(0.0, 2.0, 7.0), Vec3::new(0.0, 0.9, 0.0)),
-        ("renders/house_1_blockout.png",    scene_glass_house,  Vec3::new(8.0, 1.6, -22.0), Vec3::new(0.3, 2.0, 0.0)),
+    let (pw, ph) = REFERENCE_PHOTO_SIZE;
+    let shots = [
+        Shot { file: "renders/glass_test_1_sphere.png", build: scene_glass_sphere,
+               eye: Vec3::new(0.0, 2.0, 7.0), target: Vec3::new(0.0, 0.9, 0.0), vfov: 40.0, width: WIDTH, height: HEIGHT },
+        Shot { file: "renders/glass_test_2_pane.png", build: scene_glass_pane,
+               eye: Vec3::new(0.0, 2.0, 7.0), target: Vec3::new(0.0, 0.9, 0.0), vfov: 40.0, width: WIDTH, height: HEIGHT },
+        Shot { file: "renders/house_1_blockout.png", build: scene_glass_house,
+               eye: Vec3::new(8.0, 1.6, -22.0), target: Vec3::new(0.3, 2.0, 0.0), vfov: 40.0, width: WIDTH, height: HEIGHT },
+        // view 1, matched to the reference photo (camera solved from six house corners)
+        Shot { file: "renders/house_2_photo_match.png", build: scene_glass_house,
+               eye: Vec3::new(15.246, 1.392, -24.210), target: Vec3::new(8.859, 2.452, -16.588), vfov: 45.96, width: pw, height: ph },
     ];
 
     // `cargo run --release -- house` renders only the shots whose file name contains "house";
     // add `quick` for a half-size, 1-sample preview: `cargo run --release -- house quick`
     let filter = std::env::args().nth(1).unwrap_or_default();
     let quick = std::env::args().any(|a| a == "quick");
-    let (width, height, samples) = if quick { (WIDTH / 2, HEIGHT / 2, 1) } else { (WIDTH, HEIGHT, SAMPLES) };
 
-    for (filename, build, eye, target) in shots {
-        if !filename.contains(&filter) {
+    for shot in shots {
+        if !shot.file.contains(&filter) {
             continue;
         }
-        let camera = Camera::new(eye, target, Vec3::Y, 40.0, aspect);
-        let scene = build();
+        let (width, height, samples) =
+            if quick { (shot.width / 2, shot.height / 2, 1) } else { (shot.width, shot.height, SAMPLES) };
+        let aspect = shot.width as f32 / shot.height as f32;
+        let camera = Camera::new(shot.eye, shot.target, Vec3::Y, shot.vfov, aspect);
+        let scene = (shot.build)();
         let start = Instant::now();
         let film = render(&scene, &camera, width, height, samples);
-        film.save_png(filename).expect("could not save image");
-        println!("saved {filename} in {:.1}s", start.elapsed().as_secs_f32());
+        film.save_png(shot.file).expect("could not save image");
+        println!("saved {} in {:.1}s", shot.file, start.elapsed().as_secs_f32());
     }
 }
