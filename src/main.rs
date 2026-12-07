@@ -24,6 +24,7 @@ use glam::{Quat, Vec3};
 use light::Light;
 use material::Material;
 use meshes::cuboid;
+use obj::load_obj;
 use optics::IOR_GLASS;
 use polymesh::PolyMesh;
 use plane::Plane;
@@ -170,20 +171,50 @@ fn scene_glass_pane() -> Scene {
     scene
 }
 
+// ---------- The Glass House (block-out from models/build_glass_house.py) ----------
+
+fn load(path: &str, material: Material) -> PolyMesh {
+    let mesh = load_obj(path, material).unwrap_or_else(|e| panic!("{e}"));
+    println!("loaded {path}: {} triangles", mesh.num_triangles());
+    mesh
+}
+
+fn scene_glass_house() -> Scene {
+    let mut scene = Scene::new(SKY, Color::splat(0.25));
+    scene.add(load("models/ground.obj", Material::lambert(Color::new(0.30, 0.50, 0.18))));
+    scene.add(load("models/brick.obj", Material::blinn_phong(Color::new(0.45, 0.22, 0.20), Color::splat(0.05), 10.0)));
+    scene.add(load("models/steel.obj", Material::blinn_phong(Color::splat(0.04), Color::splat(0.3), 30.0)));
+    scene.add(load("models/glass.obj", Material::glass(IOR_GLASS)));
+    // the sun: a point light far away, high and behind the camera's left shoulder
+    scene.add_light(Light::new(Vec3::new(-40.0, 60.0, -50.0), Color::splat(1.0)));
+    scene
+}
+
 fn main() {
     let aspect = WIDTH as f32 / HEIGHT as f32;
     std::fs::create_dir_all("renders").expect("could not create renders/");
 
-    let shots: [(&str, fn() -> Scene, Vec3); 2] = [
-        ("renders/glass_test_1_sphere.png", scene_glass_sphere, Vec3::new(0.0, 2.0, 7.0)),
-        ("renders/glass_test_2_pane.png",   scene_glass_pane,   Vec3::new(0.0, 2.0, 7.0)),
+    // (file, scene, eye, target)
+    let shots: [(&str, fn() -> Scene, Vec3, Vec3); 3] = [
+        ("renders/glass_test_1_sphere.png", scene_glass_sphere, Vec3::new(0.0, 2.0, 7.0), Vec3::new(0.0, 0.9, 0.0)),
+        ("renders/glass_test_2_pane.png",   scene_glass_pane,   Vec3::new(0.0, 2.0, 7.0), Vec3::new(0.0, 0.9, 0.0)),
+        ("renders/house_1_blockout.png",    scene_glass_house,  Vec3::new(8.0, 1.6, -22.0), Vec3::new(0.3, 2.0, 0.0)),
     ];
 
-    for (filename, build, eye) in shots {
-        let camera = Camera::new(eye, Vec3::new(0.0, 0.9, 0.0), Vec3::Y, 40.0, aspect);
+    // `cargo run --release -- house` renders only the shots whose file name contains "house";
+    // add `quick` for a half-size, 1-sample preview: `cargo run --release -- house quick`
+    let filter = std::env::args().nth(1).unwrap_or_default();
+    let quick = std::env::args().any(|a| a == "quick");
+    let (width, height, samples) = if quick { (WIDTH / 2, HEIGHT / 2, 1) } else { (WIDTH, HEIGHT, SAMPLES) };
+
+    for (filename, build, eye, target) in shots {
+        if !filename.contains(&filter) {
+            continue;
+        }
+        let camera = Camera::new(eye, target, Vec3::Y, 40.0, aspect);
         let scene = build();
         let start = Instant::now();
-        let film = render(&scene, &camera, WIDTH, HEIGHT, SAMPLES);
+        let film = render(&scene, &camera, width, height, samples);
         film.save_png(filename).expect("could not save image");
         println!("saved {filename} in {:.1}s", start.elapsed().as_secs_f32());
     }
