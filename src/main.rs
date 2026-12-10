@@ -218,6 +218,12 @@ fn main() {
         // view 1, matched to the reference photo (camera solved from six house corners)
         Shot { file: "renders/house_2_photo_match.png", build: scene_glass_house,
                eye: Vec3::new(15.246, 1.392, -24.210), target: Vec3::new(8.859, 2.452, -16.588), vfov: 45.96, width: pw, height: ph },
+        // view 2: straight-on to the long wall (Staib 2009, CC BY-SA 3.0); camera solved from the house corners
+        Shot { file: "renders/house_3_photo_view2.png", build: scene_glass_house,
+               eye: Vec3::new(8.616, 2.471, -59.901), target: Vec3::new(7.062, 2.424, -50.023), vfov: 13.65, width: 1257, height: 613 },
+        // view 3: close three-quarter view (A. Latina Brown 2018, CC BY-SA 4.0); camera solved from the house corners
+        Shot { file: "renders/house_4_photo_view3.png", build: scene_glass_house,
+               eye: Vec3::new(29.526, 1.755, -32.914), target: Vec3::new(22.575, 1.639, -25.726), vfov: 16.33, width: 1241, height: 794 },
     ];
 
     // `cargo run --release -- house` renders only the shots whose file name contains "house";
