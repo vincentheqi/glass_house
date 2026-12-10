@@ -208,6 +208,23 @@ fn scene_bug_eta_never_inverted() -> Scene {
     scene
 }
 
+// ---------- Hero image ----------
+
+/// Late-afternoon light: warm low sun, cool sky gradient, a soft blue fill from the sky side.
+fn scene_hero(sun: Vec3) -> Scene {
+    let mut scene = glass_house_with(Material::glass(IOR_GLASS));
+    scene.lights.clear();
+    scene.ambient = Color::new(0.16, 0.18, 0.22);
+    scene.sky = Some((Color::new(0.93, 0.86, 0.76), Color::new(0.30, 0.50, 0.85)));
+    scene.add_light(Light::new(sun, Color::new(1.05, 0.90, 0.72)));
+    scene.add_light(Light::new(Vec3::new(20.0, 80.0, 40.0), Color::new(0.10, 0.13, 0.20)));
+    scene
+}
+
+/// Backlit: the sun is low behind the house, so the steel frame throws long shadows
+/// across the lawn toward the camera while the clear glass throws none.
+fn scene_hero_backlit() -> Scene { scene_hero(Vec3::new(-30.0, 18.0, 70.0)) }
+
 /// One image to render: which scene, where the camera is, and the image size.
 /// Shots matched to a photograph use the photo's field of view and aspect ratio.
 struct Shot {
@@ -247,6 +264,9 @@ fn main() {
                eye: Vec3::new(15.246, 1.392, -24.210), target: Vec3::new(8.859, 2.452, -16.588), vfov: 45.96, width: pw, height: ph },
         Shot { file: "renders/house_6_bug_eta_never_inverted.png", build: scene_bug_eta_never_inverted,
                eye: Vec3::new(15.246, 1.392, -24.210), target: Vec3::new(8.859, 2.452, -16.588), vfov: 45.96, width: pw, height: ph },
+        // hero image: 16:9, three-quarter view from the front-left corner, late afternoon, backlit
+        Shot { file: "renders/hero_glass_house.png", build: scene_hero_backlit,
+               eye: Vec3::new(12.0, 1.55, -19.0), target: Vec3::new(-0.8, 1.9, 0.0), vfov: 34.0, width: 1920, height: 1080 },
     ];
 
     // `cargo run --release -- house` renders only the shots whose file name contains "house";

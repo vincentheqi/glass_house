@@ -17,16 +17,31 @@ pub struct Scene {
     /// Reproduces an old bug for the poster's bug-and-fix image: treat every glass hit
     /// as "entering", so η is never inverted when a ray leaves the glass. Keep false.
     pub every_hit_enters: bool,
+    /// Optional sky gradient (horizon color, zenith color) used instead of `background`
+    /// for rays that miss everything. Glass shows mostly what it reflects, so this matters.
+    pub sky: Option<(Color, Color)>,
 }
 
 impl Scene {
     pub fn new(background: Color, ambient: Color) -> Self {
-        Scene { shapes: Vec::new(), lights: Vec::new(), ambient, background, every_hit_enters: false }
+        Scene { shapes: Vec::new(), lights: Vec::new(), ambient, background, every_hit_enters: false, sky: None }
     }
 
     
     pub fn add(&mut self, shape: impl Shape + 'static) {
         self.shapes.push(Box::new(shape));
+    }
+
+    /// The color seen along a ray that hits nothing: a vertical blend from the
+    /// horizon color to the zenith color by the ray's height, or the flat background.
+    pub fn background_color(&self, direction: Vec3) -> Color {
+        match self.sky {
+            Some((horizon, zenith)) => {
+                let up = direction.normalize().y.clamp(0.0, 1.0).sqrt(); // more blue sooner
+                horizon * (1.0 - up) + zenith * up
+            }
+            None => self.background,
+        }
     }
 
     pub fn add_light(&mut self, light: Light) {
@@ -109,6 +124,17 @@ mod tests {
         scene.add(Sphere::new(Vec3::new(0.0, 20.0, 0.0), 1.0, mat(Color::ONE))); // above the light
         let light = Light::new(Vec3::new(0.0, 10.0, 0.0), Color::ONE);
         assert!(!scene.in_shadow(Vec3::ZERO, &light));
+    }
+
+    #[test]
+    fn sky_gradient_goes_from_horizon_to_zenith() {
+        let mut scene = Scene::new(Color::ZERO, Color::ZERO);
+        assert_eq!(scene.background_color(Vec3::Y), Color::ZERO); // no sky: flat background
+        let (horizon, zenith) = (Color::new(1.0, 0.9, 0.8), Color::new(0.2, 0.4, 0.9));
+        scene.sky = Some((horizon, zenith));
+        assert!((scene.background_color(Vec3::X) - horizon).length() < 1e-5);
+        assert!((scene.background_color(Vec3::Y * 3.0) - zenith).length() < 1e-5);
+        assert!((scene.background_color(-Vec3::Y) - horizon).length() < 1e-5); // below: horizon
     }
 
     #[test]

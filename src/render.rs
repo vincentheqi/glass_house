@@ -13,7 +13,7 @@ pub const MAX_DEPTH: u32 = 6;
 pub fn trace(scene: &Scene, ray: &Ray, depth: u32) -> Color {
     match scene.nearest_hit(ray, EPSILON, f32::INFINITY) {
         Some(hit) => shade(scene, ray, &hit, depth),
-        None => scene.background,
+        None => scene.background_color(ray.direction()),
     }
 }
 
