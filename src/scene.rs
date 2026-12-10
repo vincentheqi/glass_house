@@ -14,11 +14,14 @@ pub struct Scene {
     pub lights: Vec<Light>,
     pub ambient: Color,    // Ia in  ka · Ia
     pub background: Color,
+    /// Reproduces an old bug for the poster's bug-and-fix image: treat every glass hit
+    /// as "entering", so η is never inverted when a ray leaves the glass. Keep false.
+    pub every_hit_enters: bool,
 }
 
 impl Scene {
     pub fn new(background: Color, ambient: Color) -> Self {
-        Scene { shapes: Vec::new(), lights: Vec::new(), ambient, background }
+        Scene { shapes: Vec::new(), lights: Vec::new(), ambient, background, every_hit_enters: false }
     }
 
     

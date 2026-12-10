@@ -127,12 +127,13 @@ pub fn shade(scene: &Scene, ray: &Ray, hit: &Hit, depth: u32) -> Color {
 
     if m.kt > 0.0 {
         // entering glass: η = 1/ior; leaving glass: η = ior
-        let eta = if hit.front_face { 1.0 / m.ior } else { m.ior };
+        let entering = hit.front_face || scene.every_hit_enters;
+        let eta = if entering { 1.0 / m.ior } else { m.ior };
         match refract(d, n, eta) {
             Some(t) => {
                 // Schlick uses the angle on the air side: the incoming ray when
                 // entering, the refracted ray when leaving
-                let cos_air = if hit.front_face { -d.dot(n) } else { -t.dot(n) };
+                let cos_air = if entering { -d.dot(n) } else { -t.dot(n) };
                 let r = schlick(cos_air, m.ior);
                 let transmitted = trace(scene, &Ray::new(hit.p, t), depth - 1);
                 color += m.kt * (r * reflected + (1.0 - r) * transmitted);

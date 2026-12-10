@@ -179,14 +179,32 @@ fn load(path: &str, material: Material) -> PolyMesh {
     mesh
 }
 
-fn scene_glass_house() -> Scene {
+/// The house with a chosen material for the glass panes.
+fn glass_house_with(glass: Material) -> Scene {
     let mut scene = Scene::new(SKY, Color::splat(0.25));
     scene.add(load("models/ground.obj", Material::lambert(Color::new(0.30, 0.50, 0.18))));
     scene.add(load("models/brick.obj", Material::blinn_phong(Color::new(0.45, 0.22, 0.20), Color::splat(0.05), 10.0)));
     scene.add(load("models/steel.obj", Material::blinn_phong(Color::splat(0.04), Color::splat(0.3), 30.0)));
-    scene.add(load("models/glass.obj", Material::glass(IOR_GLASS)));
+    scene.add(load("models/glass.obj", glass));
     // the sun: a point light far away, high and behind the camera's left shoulder
     scene.add_light(Light::new(Vec3::new(-40.0, 60.0, -50.0), Color::splat(1.0)));
+    scene
+}
+
+fn scene_glass_house() -> Scene {
+    glass_house_with(Material::glass(IOR_GLASS))
+}
+
+/// "Before": the base renderer from Project 4 could only draw the panes as opaque,
+/// tinted, shiny surfaces. Same camera as view 1, for the before/after pair.
+fn scene_before_opaque_glass() -> Scene {
+    glass_house_with(Material::blinn_phong(Color::new(0.55, 0.68, 0.75), Color::splat(0.4), 80.0))
+}
+
+/// The bug: every glass hit counts as "entering", so η is never inverted on the way out.
+fn scene_bug_eta_never_inverted() -> Scene {
+    let mut scene = scene_glass_house();
+    scene.every_hit_enters = true;
     scene
 }
 
@@ -224,6 +242,11 @@ fn main() {
         // view 3: close three-quarter view (A. Latina Brown 2018, CC BY-SA 4.0); camera solved from the house corners
         Shot { file: "renders/house_4_photo_view3.png", build: scene_glass_house,
                eye: Vec3::new(29.526, 1.755, -32.914), target: Vec3::new(22.575, 1.639, -25.726), vfov: 16.33, width: 1241, height: 794 },
+        // before/after pair and bug/fix pair, all with the view 1 camera
+        Shot { file: "renders/house_5_before_opaque_glass.png", build: scene_before_opaque_glass,
+               eye: Vec3::new(15.246, 1.392, -24.210), target: Vec3::new(8.859, 2.452, -16.588), vfov: 45.96, width: pw, height: ph },
+        Shot { file: "renders/house_6_bug_eta_never_inverted.png", build: scene_bug_eta_never_inverted,
+               eye: Vec3::new(15.246, 1.392, -24.210), target: Vec3::new(8.859, 2.452, -16.588), vfov: 45.96, width: pw, height: ph },
     ];
 
     // `cargo run --release -- house` renders only the shots whose file name contains "house";
