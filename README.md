@@ -58,8 +58,36 @@ Built on our Projects 1–5 (rays, camera, shading and shadows, meshes, texture 
 **Simplification:** clear glass does not block light in shadow tests (as in Whitted 1980), so
 sunlight reaches the inside of the house. Real glass would cast a faint shadow and caustics.
 
-**In progress:** bounding volume hierarchy, terrain mesh, grass and brick textures, and
-multithreading with `rayon` (Justin).
+**New implementation (pending local verification):** per-mesh triangle BVH with a
+median centroid split and near-first traversal; a smooth-normal height-field terrain mesh;
+OBJ UV loading and barycentric UV interpolation; generated, repeating grass and brick textures.
+Multithreading with `rayon` is still pending.
+
+### Test and benchmark the new features
+
+```bash
+cargo test
+cargo run --release -- hero tiny   # 240 x 135, one sample per pixel
+GLASS_HOUSE_OUTPUT_DIR=renders_preview cargo run --release -- hero quick
+GLASS_HOUSE_OUTPUT_DIR=renders_bvh cargo run --release -- hero tiny
+GLASS_HOUSE_BRUTE_FORCE=1 GLASS_HOUSE_OUTPUT_DIR=renders_brute cargo run --release -- hero tiny
+cmp renders_bvh/hero_glass_house.png renders_brute/hero_glass_house.png
+```
+
+The last two runs use identical geometry, camera, resolution and sampling, but one traverses
+per-mesh BVHs while the other scans all triangles (both retain the mesh-wide box test).
+The reported time is measured after scene construction and includes image saving.
+Use the same command options and hardware when collecting timings. Report the measured
+speedup as brute-force seconds / BVH seconds. A full-size brute-force render of the dense
+terrain can be very slow; start with `tiny` and compare like-for-like. The old 265 s baseline
+below is from the original 896-triangle scene and is not a controlled comparison with the
+new terrain. Set `GLASS_HOUSE_OUTPUT_DIR` to preserve existing poster/reference renders.
+
+The generated terrain is 120 m square with 64 x 64 cells (8,192 triangles), a level house
+foundation and gently varying heights outside it. The existing OBJ exports have no `vt`
+records, so the brick floor uses planar coordinates and the chimney uses cylindrical
+coordinates; OBJ files that do contain `vt` records can be loaded with per-corner UVs.
+Grass and brick PNGs are original procedural textures, not photographs.
 
 ## The model
 
@@ -114,11 +142,13 @@ src/
   scene.rs      shapes, lights, nearest_hit, in_shadow, sky
   shape.rs      Shape trait, Hit (with front_face)
   polymesh.rs   triangle meshes; obj.rs loads Wavefront OBJ; meshes.rs test meshes
+  bvh.rs        triangle hierarchy and slab intersections
+  terrain.rs    height-field mesh and brick UV projection
   sphere.rs, plane.rs, camera.rs, film.rs, ray.rs, transform.rs, light.rs, texture.rs
 models/         glass_house.blend and the four exported OBJs
 reference/      the three photographs
 renders/        output images
-textures/       uv_grid.png (texture-mapping test)
+textures/       uv_grid.png (texture-mapping test), grass.png, brick.png
 ```
 
 ## Team

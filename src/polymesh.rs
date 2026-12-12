@@ -1,3 +1,4 @@
+use crate::bvh::{Bvh, Aabb};
 use crate::material::Material;
 use crate::ray::Ray;
 use crate::shape::{LocalHit, Shape};
@@ -23,6 +24,10 @@ pub struct PolyMesh {
     pub transform: Transform,
     pub material: Material,
     bounds: (Vec3, Vec3),
+    bvh: Option<Bvh>,
+    use_bvh: bool,
+    // Optional UVs per triangle corner (OBJ UV seams need independent indices).
+    corner_uvs: Vec<Option<[Vec2; 3]>>,
 }
 
 impl PolyMesh {
@@ -33,6 +38,8 @@ impl PolyMesh {
         material: Material,
     ) -> Self {
         let bounds = compute_bounds(&vertices);
+        let bvh = Bvh::build(&vertices, &triangles);
+        let corner_uvs = vec![None; triangles.len()];
         PolyMesh {
             vertices,
             normals,
@@ -40,6 +47,9 @@ impl PolyMesh {
             transform: Transform::new(Vec3::ZERO, Vec3::ZERO, Vec3::ONE), // identity
             material,
             bounds,
+            bvh,
+            use_bvh: std::env::var_os("GLASS_HOUSE_BRUTE_FORCE").is_none(),
+            corner_uvs,
         }
     }
 
@@ -113,6 +123,18 @@ impl PolyMesh {
         }
     }
 
+    pub fn set_corner_uvs(&mut self, uvs: Vec<Option<[Vec2; 3]>>) {
+        assert_eq!(uvs.len(), self.triangles.len());
+        self.corner_uvs = uvs;
+    }
+
+    pub fn shading_uv(&self, i: usize, beta: f32, gamma: f32) -> Vec2 {
+        match self.corner_uvs[i] {
+            Some([a, b, c]) => (1.0 - beta - gamma) * a + beta * b + gamma * c,
+            None => Vec2::ZERO,
+        }
+    }
+
     pub fn bounds(&self) -> (Vec3, Vec3) {
         self.bounds
     }
@@ -126,6 +148,7 @@ impl PolyMesh {
             *v = (*v - base) * s;
         }
         self.bounds = compute_bounds(&self.vertices);
+        self.bvh = Bvh::build(&self.vertices, &self.triangles);
     }
 }
 
@@ -177,45 +200,50 @@ fn compute_bounds(vertices: &[Vec3]) -> (Vec3, Vec3) {
 
 
 pub fn hits_box(o: Vec3, d: Vec3, lo: Vec3, hi: Vec3, t_min: f32, t_max: f32) -> bool {
-    let inv = d.recip();
-    let t0 = (lo - o) * inv;
-    let t1 = (hi - o) * inv;
-    let near = t0.min(t1).max_element().max(t_min);
-    let far = t0.max(t1).min_element().min(t_max);
-    near <= far
+    Aabb { lo, hi }.entry(o, d, t_min, t_max).is_some()
 }
 
-impl Shape for PolyMesh {
-    fn transform(&self) -> &Transform { &self.transform }
-    fn material(&self) -> &Material { &self.material }
-
-
-    fn local_hit(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<LocalHit> {
+impl PolyMesh {
+    // Both modes share the same triangle and shading code for a fair comparison.
+    fn intersect(&self, ray: &Ray, t_min: f32, t_max: f32, accelerated: bool) -> Option<LocalHit> {
         let o = ray.origin();
         let d = ray.direction();
         if !hits_box(o, d, self.bounds.0, self.bounds.1, t_min, t_max) {
             return None;
         }
-
         let mut closest = t_max;
         let mut best: Option<(usize, f32, f32)> = None;
-
-        for i in 0..self.triangles.len() {
+        let mut visit = |i: usize, limit: &mut f32| {
             let [a, b, c] = self.corners(i);
-            if let Some((t, beta, gamma)) = hit_triangle(a, b, c, o, d, t_min, closest) {
-                closest = t;
-                best = Some((i, beta, gamma));
+            if let Some((t, beta, gamma)) = hit_triangle(a, b, c, o, d, t_min, *limit) {
+                // Match the old linear scan on exact ties: later triangle wins.
+                if t < *limit || best.is_none_or(|(j, _, _)| i > j) {
+                    *limit = t;
+                    best = Some((i, beta, gamma));
+                }
+            }
+        };
+        if accelerated {
+            if let Some(bvh) = &self.bvh {
+                bvh.visit(o, d, t_min, &mut closest, &mut visit);
+            }
+        } else {
+            for i in 0..self.triangles.len() {
+                visit(i, &mut closest);
             }
         }
-
         let (i, beta, gamma) = best?;
-
-
         let n = self.shading_normal(i, beta, gamma);
-
-        // the face normal (CCW winding) decides which side we hit; Shape::hit does the flip
         let front_face = self.face_normal(i).dot(d) < 0.0;
-        Some(LocalHit { t: closest, n, uv: Vec2::ZERO, front_face })
+        Some(LocalHit { t: closest, n, uv: self.shading_uv(i, beta, gamma), front_face })
+    }
+}
+
+impl Shape for PolyMesh {
+    fn transform(&self) -> &Transform { &self.transform }
+    fn material(&self) -> &Material { &self.material }
+    fn local_hit(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<LocalHit> {
+        self.intersect(ray, t_min, t_max, self.use_bvh)
     }
 }
 
@@ -420,5 +448,41 @@ mod tests {
         let max_y = m.vertices.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max);
         assert!(min_y.abs() < 1e-3);         // bottom on y = 0
         assert!((max_y - 1.0).abs() < 1e-3); // 1 unit tall
+    }
+}
+
+#[cfg(test)]
+mod acceleration_tests {
+    use super::*;
+    #[test]
+    fn bvh_matches_brute_force_on_house_and_terrain() {
+        let mat = Material::lambert(Vec3::ONE);
+        let meshes = [crate::obj::load_obj("models/brick.obj", mat).unwrap(),
+            crate::obj::load_obj("models/steel.obj", mat).unwrap(),
+            crate::obj::load_obj("models/glass.obj", mat).unwrap(),
+            crate::terrain::terrain_mesh(20.0, 16, mat)];
+        for mesh in meshes {
+            for j in 0..31 {
+                for i in 0..31 {
+                    let x = -12.0 + i as f32 * 0.8;
+                    let z = -12.0 + j as f32 * 0.8;
+                    for ray in [Ray::new(Vec3::new(x, 10.0, z), -Vec3::Y),
+                                Ray::new(Vec3::new(x, 1.5, -20.0), Vec3::new(0.02, 0.01, 1.0))] {
+                        let a = mesh.intersect(&ray, 0.001, 100.0, true);
+                        let b = mesh.intersect(&ray, 0.001, 100.0, false);
+                        match (a, b) {
+                            (Some(a), Some(b)) => {
+                                assert!((a.t-b.t).abs() < 1e-5);
+                                assert!((a.n-b.n).length() < 1e-5);
+                                assert!((a.uv-b.uv).length() < 1e-5);
+                                assert_eq!(a.front_face, b.front_face);
+                            }
+                            (None, None) => {},
+                            _ => panic!("BVH/brute-force disagreement: {ray}"),
+                        }
+                    }
+                }
+            }
+        }
     }
 }
