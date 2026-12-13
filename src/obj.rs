@@ -1,6 +1,6 @@
 use crate::material::Material;
 use crate::polymesh::{PolyMesh, Triangle};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use std::fs;
 
 
@@ -14,6 +14,8 @@ pub fn parse_obj(text: &str, material: Material) -> Result<PolyMesh, String> {
     let mut vertices = Vec::new();
     let mut normals = Vec::new();
     let mut triangles = Vec::new();
+    let mut texcoords = Vec::new();
+    let mut uv_indices = Vec::new();
     let mut missing_normals = false;
 
     for (i, line) in text.lines().enumerate() {
@@ -22,6 +24,12 @@ pub fn parse_obj(text: &str, material: Material) -> Result<PolyMesh, String> {
 
         match parts.next() {
             Some("v") => vertices.push(parse_vec3(&mut parts, line_no)?),
+            Some("vt") => {
+                let u: f32 = parts.next().ok_or_else(|| format!("line {line_no}: missing u"))?.parse().map_err(|_| format!("line {line_no}: bad u"))?;
+                let v: f32 = parts.next().ok_or_else(|| format!("line {line_no}: missing v"))?.parse().map_err(|_| format!("line {line_no}: bad v"))?;
+                // OBJ v starts at the bottom, image sampling starts at the top.
+                texcoords.push(Vec2::new(u, 1.0-v));
+            }
             Some("vn") => normals.push(parse_vec3(&mut parts, line_no)?.normalize()),
             Some("f") => {
                 let corners = parts
@@ -34,6 +42,7 @@ pub fn parse_obj(text: &str, material: Material) -> Result<PolyMesh, String> {
                 for k in 1..corners.len() - 1 {
                     let (a, b, c) = (corners[0], corners[k], corners[k + 1]);
                     let v = [a.0, b.0, c.0];
+                    uv_indices.push([a.2,b.2,c.2]);
                     match (a.1, b.1, c.1) {
                         (Some(na), Some(nb), Some(nc)) => triangles.push(Triangle { v, n: [na, nb, nc] }),
                         _ => {
@@ -57,7 +66,18 @@ pub fn parse_obj(text: &str, material: Material) -> Result<PolyMesh, String> {
         }
     }
 
+    let mut uvs = Vec::new();
+    for (i, indices) in uv_indices.into_iter().enumerate() {
+        if indices.iter().flatten().any(|&j| j >= texcoords.len()) {
+            return Err(format!("triangle {i}: texture index out of range"));
+        }
+        uvs.push(match indices {
+            [Some(a),Some(b),Some(c)] => Some([texcoords[a],texcoords[b],texcoords[c]]),
+            _ => None,
+        });
+    }
     let mut mesh = PolyMesh::new(vertices, normals, triangles, material);
+    mesh.set_corner_uvs(uvs);
     if missing_normals {
         mesh.set_smooth_normals();
     }
@@ -75,13 +95,13 @@ fn parse_vec3<'a>(parts: &mut impl Iterator<Item = &'a str>, line_no: usize) -> 
 }
 
 
-fn parse_corner(s: &str, line_no: usize) -> Result<(usize, Option<usize>), String> {
+fn parse_corner(s: &str, line_no: usize) -> Result<(usize, Option<usize>, Option<usize>), String> {
     let mut fields = s.split('/');
     let v = parse_index(fields.next(), line_no)?
         .ok_or_else(|| format!("line {line_no}: corner '{s}' has no vertex index"))?;
-    let _vt = fields.next();
+    let vt = parse_index(fields.next(), line_no)?;
     let n = parse_index(fields.next(), line_no)?;
-    Ok((v, n))
+    Ok((v, n, vt))
 }
 
 
@@ -133,10 +153,11 @@ f 1//1 2//1 3//1
     }
 
     #[test]
-    fn full_v_vt_vn_corners_skip_the_texture_index() {
+    fn full_v_vt_vn_corners_load_texture_index() {
         let text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
         let m = parse_obj(text, mat()).unwrap();
         assert_eq!(m.triangles[0], Triangle { v: [0, 1, 2], n: [0, 0, 0] });
+        assert!((m.shading_uv(0, 0.25, 0.25) - Vec2::new(0.25, 0.75)).length() < 1e-6);
     }
 
     #[test]
