@@ -19,6 +19,7 @@ mod optics;
 mod texture;
 mod bvh;
 mod terrain;
+mod noise;
 
 use camera::Camera;
 use film::Color;
@@ -115,7 +116,7 @@ fn glass_house_with(glass: Material) -> Scene {
     scene.add(terrain::terrain_mesh(
         120.0,
         64,
-        Material::textured(grass, Color::ZERO, 1.0),
+        Material::textured(grass, Color::ZERO, 1.0).with_variation(0.3),
     ));
 
     let mut brick_mesh = load(

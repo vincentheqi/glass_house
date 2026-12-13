@@ -4,6 +4,7 @@ use crate::ray::Ray;
 use crate::render::trace;
 use crate::scene::Scene;
 use crate::shape::Hit;
+use crate::noise::fractal;
 use crate::texture::Texture;
 use glam::Vec2;
 
@@ -18,6 +19,7 @@ pub struct Material {
     pub km: f32,  // mirror reflection weight (Lecture 9)
     pub kt: f32,  // transmission weight: 0 = opaque, 1 = clear glass (Lecture 10)
     pub ior: f32, // index of refraction, used when kt > 0
+    pub variation: f32, // strength of large Perlin-noise color patches on a texture (0 = none)
 }
 
 impl Material {
@@ -25,7 +27,7 @@ impl Material {
         Material {
             diffuse, specular, shininess,
             texture: None, emissive: Color::ZERO,
-            km: 0.0, kt: 0.0, ior: 1.0,
+            km: 0.0, kt: 0.0, ior: 1.0, variation: 0.0,
         }
     }
 
@@ -60,11 +62,23 @@ impl Material {
     }
 
     
+    /// Breaks up a repeating texture with large, soft patches: where the noise is high
+    /// the color is lighter and yellower, where it is low darker and greener.
+    pub fn with_variation(self, variation: f32) -> Self {
+        Material { variation, ..self }
+    }
+
     pub fn diffuse_at(&self, uv: Vec2) -> Color {
-        match self.texture {
+        let base = match self.texture {
             Some(texture) => self.diffuse * texture.sample(uv),
             None => self.diffuse,
+        };
+        if self.variation == 0.0 {
+            return base;
         }
+        // Patches about 12 texture repeats across, with finer detail from 4 octaves.
+        let n = self.variation * fractal(uv * 0.08, 4);
+        base * Color::new(1.0 + 1.0 * n, 1.0 + 0.7 * n, 1.0 + 0.3 * n)
     }
 }
 
