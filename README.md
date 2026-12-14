@@ -2,7 +2,7 @@
 
 CS 116A Introduction to Computer Graphics, San José State University, Fall 2026
 **Team:** Zhanxiang He and Justin Saminathen
-**Video:** _TODO: add the Canvas link to the 5-minute video_
+**Video:** [5-minute narrated video on Canvas](https://sjsu.instructure.com/courses/1629277/assignments/7941849/submissions/4693630)
 
 ![Hero image](renders/hero_glass_house.png)
 
